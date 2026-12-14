@@ -23,6 +23,7 @@ src/
     │   ├── middlewares/    # authenticate, authorize (exported)
     │   └── index.ts        # ← ONLY entry point for other modules
     ├── products/
+    ├── cart/               # Authenticated cart; products + orders via public services
     └── orders/             # Uses products via public service; auth via users middleware
 ```
 
@@ -30,6 +31,7 @@ src/
 
 - `orders` never queries `users` / `sessions` tables or verifies JWTs.
 - `orders` never queries `products` tables directly; it calls `productService.checkAndReserveStock()`.
+- `cart` never queries `products` or `orders` tables. It calls `productService.getSnapshotsByIds()` for price and stock, and `orderService.create()` at checkout.
 - Identity is injected only through `authenticate` / `authorize` exported from `users/index.ts`.
 
 ## Tech Stack
@@ -118,9 +120,19 @@ npm run dev          # http://localhost:3000
 - `GET /api/v1/products` – list (public)
 - `GET /api/v1/products/:id`
 - `POST /api/v1/products` – admin only
+- `GET /api/v1/cart` – authenticated; empty payload when the user has no cart yet
+- `POST /api/v1/cart/items` – add or increment a line (`productId`, `quantity` 1–100)
+- `PATCH /api/v1/cart/items/:productId` – set quantity
+- `DELETE /api/v1/cart/items/:productId` – remove a line
+- `DELETE /api/v1/cart` – clear items
+- `POST /api/v1/cart/checkout` – create an order from the cart, then clear it. Stock is reserved only here, through `orderService.create`
 - `POST /api/v1/orders` – authenticated; reserves stock via products service
 - `GET /api/v1/orders/me` – current user’s orders
 - `GET /api/v1/orders/me/:id`
+
+## Postman
+
+Import [`postman/Ecommerce_Modular_Monolith.postman_collection.json`](postman/Ecommerce_Modular_Monolith.postman_collection.json) into Postman. Login and List Products save `accessToken` / `productId`. Cart flow: Add Cart Item → Get Cart → Checkout Cart.
 
 ## Environment variables
 
@@ -144,7 +156,7 @@ Schema-level unit tests are included. Full integration tests (login → refresh 
 1. **Refresh storage**: opaque tokens hashed in `sessions` table (not JWTs). Enables instant revocation and reuse detection at the cost of a DB hit on refresh.
 2. **Race on concurrent refresh**: last writer wins; the first request to rotate wins, subsequent ones see a revoked token and trigger family revocation (safe fail-closed).
 3. **Access-token lifetime vs revocation**: short TTL (15m) means a stolen access token dies quickly; logout immediately invalidates the session so new access tokens cannot be issued.
-4. **Guest cart merge**: not fully implemented in this MVP. Recommended approach: orders module exposes `mergeGuestCart(userId, guestCartId)` and is called from `auth.service.login` via an application event or a thin facade, keeping both modules decoupled.
+4. **Guest cart merge**: authenticated carts and checkout are implemented. `POST /cart/checkout` places the order through `orderService.create` and clears the cart only after the order is created. Guest carts and merge-on-login are still not implemented. Recommended approach: the cart module exposes `mergeGuestCart(userId, guestCartId)` and is called from `auth.service.login` via an application event or a thin facade, keeping both modules decoupled.
 5. **Email**: console stub behind `IEmailProvider` interface – swap for SES/SendGrid without touching business logic.
 
 ## Extending

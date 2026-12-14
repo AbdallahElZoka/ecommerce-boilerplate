@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './shared/middlewares/errorHandler.js';
 import { createUsersRouter } from './modules/users/index.js';
 import { createProductsRouter } from './modules/products/index.js';
+import { createCartRouter } from './modules/cart/index.js';
 import { createOrdersRouter } from './modules/orders/index.js';
 
 export function createApp() {
@@ -45,6 +46,7 @@ export function createApp() {
   const api = express.Router();
   api.use(createUsersRouter());
   api.use(createProductsRouter());
+  api.use(createCartRouter());
   api.use(createOrdersRouter());
   app.use(env.API_PREFIX, api);
 

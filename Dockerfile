@@ -43,6 +43,7 @@ COPY prisma ./prisma/
 
 RUN apk add --no-cache python3 make g++ openssl && \
     if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit=dev; fi && \
+  npm install --global tsx@4.23.15 && \
     npx prisma generate && \
     apk del python3 make g++ && \
     chown -R nodejs:nodejs /app
@@ -64,4 +65,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://localhost:3000/health || exit 1
 
 # Run migrations then start the server
-CMD ["sh", "-c", "npx prisma migrate deploy && node -r tsconfig-paths/register dist/server.js"]
+CMD ["sh", "-c", "npx prisma migrate deploy && npm run db:seed && node -r tsconfig-paths/register dist/server.js"]

@@ -59,6 +59,19 @@ export class OrderRepository {
     });
   }
 
+  async findById(orderId: string) {
+    return prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        items: {
+          include: {
+            product: { select: { id: true, name: true, slug: true } },
+          },
+        },
+      },
+    });
+  }
+
   async updateStatus(orderId: string, status: OrderStatus) {
     return prisma.order.update({
       where: { id: orderId },

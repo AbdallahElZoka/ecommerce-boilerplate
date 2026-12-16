@@ -6,15 +6,14 @@ import type { JwtPayload, TokenPair } from '../models/types.js';
 import type { Role } from '@prisma/client';
 
 export class TokenService {
-  //private readonly accessSecret = env.JWT_ACCESS_SECRET;
-  //private readonly refreshSecret = env.JWT_REFRESH_SECRET;
+  private readonly accessSecret = env.JWT_ACCESS_SECRET;
   private readonly accessExpiresIn = env.JWT_ACCESS_EXPIRES_IN;
   private readonly refreshExpiresIn = env.JWT_REFRESH_EXPIRES_IN;
 
   signAccessToken(payload: Omit<JwtPayload, 'type'>): string {
     return jwt.sign(
       { ...payload, type: 'access' },
-      //this.accessSecret,
+      this.accessSecret,
       {
         algorithm: 'HS256',
         expiresIn: this.accessExpiresIn,
@@ -24,7 +23,7 @@ export class TokenService {
 
   verifyAccessToken(token: string): JwtPayload {
     try {
-      const decoded = jwt.verify(token, //this.accessSecret,
+      const decoded = jwt.verify(token, this.accessSecret,
          {
         algorithms: ['HS256'],
       }) as JwtPayload;

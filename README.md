@@ -23,13 +23,17 @@ src/
     │   ├── middlewares/    # authenticate, authorize (exported)
     │   └── index.ts        # ← ONLY entry point for other modules
     ├── products/
-    └── orders/             # Uses products via public service; auth via users middleware
+    ├── cart/               # Authenticated cart; products + orders via public services
+    ├── orders/             # Uses products via public service; auth via users middleware
+    └── payment-gateway/    # Stripe Checkout; confirms orders via webhook + orderService
 ```
 
 **Strict module boundaries**
 
 - `orders` never queries `users` / `sessions` tables or verifies JWTs.
 - `orders` never queries `products` tables directly; it calls `productService.checkAndReserveStock()`.
+- `cart` never queries `products` or `orders` tables. It calls `productService.getSnapshotsByIds()` for price and stock, and `orderService.create()` at checkout.
+- `payment-gateway` never queries `orders` tables; it calls `orderService.getForUser` / `orderService.markConfirmed`. Orders never talk to Stripe.
 - Identity is injected only through `authenticate` / `authorize` exported from `users/index.ts`.
 
 ## Tech Stack
@@ -43,6 +47,7 @@ src/
 | Validation     | Zod                             |
 | Password hash  | argon2id                        |
 | Tokens         | JWT (access) + opaque hashed refresh with rotation & reuse detection |
+| Payments       | Stripe Checkout Session + signed webhooks                           |
 
 ## Quick Start
 
@@ -55,13 +60,21 @@ src/
 
 ```bash
 cp .env.example .env
-# Edit .env – set DATABASE_URL and strong JWT secrets (≥32 chars)
+# Edit .env – set DATABASE_URL, strong JWT secrets (≥32 chars), and Stripe keys
 
 npm install
 npx prisma generate
-npx prisma migrate dev --name init
+npx prisma migrate dev
 npm run db:seed
 ```
+
+Add Stripe test keys from the [Stripe Dashboard](https://dashboard.stripe.com/test/apikeys). For local webhooks:
+
+```bash
+stripe listen --forward-to localhost:3000/api/v1/payments/webhook
+```
+
+Put the printed `whsec_...` value into `STRIPE_WEBHOOK_SECRET`.
 
 ### 3. Run
 
@@ -118,9 +131,22 @@ npm run dev          # http://localhost:3000
 - `GET /api/v1/products` – list (public)
 - `GET /api/v1/products/:id`
 - `POST /api/v1/products` – admin only
+- `GET /api/v1/cart` – authenticated; empty payload when the user has no cart yet
+- `POST /api/v1/cart/items` – add or increment a line (`productId`, `quantity` 1–100)
+- `PATCH /api/v1/cart/items/:productId` – set quantity
+- `DELETE /api/v1/cart/items/:productId` – remove a line
+- `DELETE /api/v1/cart` – clear items
+- `POST /api/v1/cart/checkout` – create an order from the cart, then clear it. Stock is reserved only here, through `orderService.create`
 - `POST /api/v1/orders` – authenticated; reserves stock via products service
 - `GET /api/v1/orders/me` – current user’s orders
 - `GET /api/v1/orders/me/:id`
+- `POST /api/v1/payments/checkout` – authenticated; body `{ orderId }`; returns Stripe `checkoutUrl` for a `PENDING` order
+- `GET /api/v1/payments/me/:orderId` – authenticated; payment status for that order
+- `POST /api/v1/payments/webhook` – Stripe signature verification (raw body); marks payment succeeded and order `CONFIRMED`
+
+## Postman
+
+Import [`postman/Ecommerce_Modular_Monolith.postman_collection.json`](postman/Ecommerce_Modular_Monolith.postman_collection.json) into Postman. Login and List Products save `accessToken` / `productId`. Cart → pay flow: Add Cart Item → Get Cart → Checkout Cart (sets `orderId`) → Create Payment Checkout (sets `checkoutUrl`) → open the URL to pay on Stripe.
 
 ## Environment variables
 
@@ -130,6 +156,10 @@ See `.env.example`. Critical ones:
 - `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` (≥32 chars)
 - `JWT_ACCESS_EXPIRES_IN` (e.g. `15m`)
 - `JWT_REFRESH_EXPIRES_IN` (e.g. `7d`)
+- `STRIPE_SECRET_KEY` – Stripe secret key (`sk_test_...`)
+- `STRIPE_WEBHOOK_SECRET` – webhook signing secret (`whsec_...`)
+- `STRIPE_CURRENCY` – default `usd`
+- `STRIPE_SUCCESS_URL` / `STRIPE_CANCEL_URL` – Checkout redirect URLs
 
 ## Tests
 
@@ -144,8 +174,9 @@ Schema-level unit tests are included. Full integration tests (login → refresh 
 1. **Refresh storage**: opaque tokens hashed in `sessions` table (not JWTs). Enables instant revocation and reuse detection at the cost of a DB hit on refresh.
 2. **Race on concurrent refresh**: last writer wins; the first request to rotate wins, subsequent ones see a revoked token and trigger family revocation (safe fail-closed).
 3. **Access-token lifetime vs revocation**: short TTL (15m) means a stolen access token dies quickly; logout immediately invalidates the session so new access tokens cannot be issued.
-4. **Guest cart merge**: not fully implemented in this MVP. Recommended approach: orders module exposes `mergeGuestCart(userId, guestCartId)` and is called from `auth.service.login` via an application event or a thin facade, keeping both modules decoupled.
+4. **Guest cart merge**: authenticated carts and checkout are implemented. `POST /cart/checkout` places the order through `orderService.create` and clears the cart only after the order is created. Guest carts and merge-on-login are still not implemented. Recommended approach: the cart module exposes `mergeGuestCart(userId, guestCartId)` and is called from `auth.service.login` via an application event or a thin facade, keeping both modules decoupled.
 5. **Email**: console stub behind `IEmailProvider` interface – swap for SES/SendGrid without touching business logic.
+6. **Stripe payments**: cart/order creation leaves the order `PENDING`. `POST /payments/checkout` opens a Stripe-hosted Checkout Session; only the signed webhook promotes the payment to `SUCCEEDED` and the order to `CONFIRMED`. Refunds and PaymentIntent/Elements are out of scope for this MVP.
 
 ## Extending
 

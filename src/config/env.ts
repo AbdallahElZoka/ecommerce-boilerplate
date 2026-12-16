@@ -32,6 +32,15 @@ const envSchema = z.object({
     .transform((v) => v === 'true')
     .default(false),
   COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
+
+  STRIPE_SECRET_KEY: z.string().min(1, 'STRIPE_SECRET_KEY is required'),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1, 'STRIPE_WEBHOOK_SECRET is required'),
+  STRIPE_CURRENCY: z.string().min(3).max(3).default('usd'),
+  STRIPE_SUCCESS_URL: z
+    .string()
+    .url()
+    .default('http://localhost:3000/payment/success?session_id={CHECKOUT_SESSION_ID}'),
+  STRIPE_CANCEL_URL: z.string().url().default('http://localhost:3000/payment/cancel'),
 });
 
 export type Env = z.infer<typeof envSchema>;

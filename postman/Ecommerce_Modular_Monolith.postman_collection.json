@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "name": "E-Commerce Modular Monolith (Auth + Catalog + Cart + Orders)",
-    "description": "Full API collection for the Modular Monolithic E-Commerce boilerplate with secure authentication flow, catalog, authenticated cart, and orders.\n\n**Base URL:** `{{baseUrl}}` (default http://localhost:3000)\n\n**Auth flow:**\n1. Register or Login → copy `accessToken` & `refreshToken`\n2. Tokens are auto-saved into collection variables after Login / Refresh\n3. Protected routes use Bearer `{{accessToken}}`\n\n**Cart flow:** Login → List Products (sets `productId`) → Add Cart Item → Get Cart → Checkout Cart.",
+    "name": "E-Commerce Modular Monolith (Auth + Catalog + Cart + Orders + Payments)",
+    "description": "Full API collection for the Modular Monolithic E-Commerce boilerplate with secure authentication flow, catalog, authenticated cart, orders, and Stripe Checkout payments.\n\n**Base URL:** `{{baseUrl}}` (default http://localhost:3000)\n\n**Auth flow:**\n1. Register or Login → copy `accessToken` & `refreshToken`\n2. Tokens are auto-saved into collection variables after Login / Refresh\n3. Protected routes use Bearer `{{accessToken}}`\n\n**Cart → Pay flow:** Login → List Products (sets `productId`) → Add Cart Item → Get Cart → Checkout Cart (sets `orderId`) → Create Payment Checkout (sets `checkoutUrl`) → open URL / pay on Stripe → webhook confirms order.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -33,6 +33,21 @@
     },
     {
       "key": "orderId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paymentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "checkoutUrl",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "stripeSessionId",
       "value": "",
       "type": "string"
     }
@@ -575,7 +590,7 @@
     },
     {
       "name": "Cart",
-      "description": "Authenticated cart. Suggested flow: Login → List Products (sets productId) → Add Cart Item → Get Cart → Checkout Cart.",
+      "description": "Authenticated cart. Suggested flow: Login → List Products (sets productId) → Add Cart Item → Get Cart → Checkout Cart → Create Payment Checkout.",
       "item": [
         {
           "name": "Get Cart",
@@ -791,7 +806,7 @@
                 "checkout"
               ]
             },
-            "description": "Create an order from the cart via orderService.create, then clear cart items. Stock is reserved only at checkout. On success, orderId is saved for Orders requests."
+            "description": "Create an order from the cart via orderService.create, then clear cart items. Stock is reserved only at checkout. On success, orderId is saved for Orders and Payments requests."
           },
           "response": []
         }
@@ -920,6 +935,138 @@
               ]
             },
             "description": "Get a single order that belongs to the authenticated user."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Payments",
+      "description": "Stripe Checkout for PENDING orders. Suggested flow: Checkout Cart or Create Order (sets orderId) → Create Payment Checkout → open checkoutUrl in a browser → Stripe webhook confirms payment. Local webhooks: `stripe listen --forward-to localhost:3000/api/v1/payments/webhook`.",
+      "item": [
+        {
+          "name": "Create Payment Checkout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    const json = pm.response.json();",
+                  "    if (json.data?.paymentId) {",
+                  "        pm.collectionVariables.set('paymentId', json.data.paymentId);",
+                  "        console.log('Saved paymentId:', json.data.paymentId);",
+                  "    }",
+                  "    if (json.data?.checkoutUrl) {",
+                  "        pm.collectionVariables.set('checkoutUrl', json.data.checkoutUrl);",
+                  "        console.log('Saved checkoutUrl:', json.data.checkoutUrl);",
+                  "    }",
+                  "    if (json.data?.sessionId) {",
+                  "        pm.collectionVariables.set('stripeSessionId', json.data.sessionId);",
+                  "        console.log('Saved stripeSessionId:', json.data.sessionId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{orderId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/payments/checkout",
+              "host": [
+                "{{baseUrl}}{{apiPrefix}}"
+              ],
+              "path": [
+                "payments",
+                "checkout"
+              ]
+            },
+            "description": "Create (or reuse) a Stripe Checkout Session for a PENDING order owned by the caller.\n\nUses `orderId` from Checkout Cart / Create Order. On success saves `paymentId`, `checkoutUrl`, and `stripeSessionId`. Open `checkoutUrl` in a browser to pay."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Payment by Order ID",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/payments/me/{{orderId}}",
+              "host": [
+                "{{baseUrl}}{{apiPrefix}}"
+              ],
+              "path": [
+                "payments",
+                "me",
+                "{{orderId}}"
+              ]
+            },
+            "description": "Return the payment row for an order owned by the authenticated user (status, Stripe session ids, amount)."
+          },
+          "response": []
+        },
+        {
+          "name": "Stripe Webhook (reference)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Stripe-Signature",
+                "value": "t=TIMESTAMP,v1=SIGNATURE",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_xxx\",\n  \"object\": \"event\",\n  \"type\": \"checkout.session.completed\",\n  \"data\": {\n    \"object\": {\n      \"id\": \"{{stripeSessionId}}\",\n      \"object\": \"checkout.session\",\n      \"metadata\": {\n        \"orderId\": \"{{orderId}}\",\n        \"paymentId\": \"{{paymentId}}\"\n      },\n      \"client_reference_id\": \"{{orderId}}\",\n      \"payment_intent\": \"pi_xxx\"\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/payments/webhook",
+              "host": [
+                "{{baseUrl}}{{apiPrefix}}"
+              ],
+              "path": [
+                "payments",
+                "webhook"
+              ]
+            },
+            "description": "Reference only — Stripe signs this request. Manual Postman calls fail signature verification unless you craft a valid `Stripe-Signature`.\n\nPrefer local forwarding:\n`stripe listen --forward-to localhost:3000/api/v1/payments/webhook`\n\nOn `checkout.session.completed` the API marks payment SUCCEEDED and order CONFIRMED."
           },
           "response": []
         }

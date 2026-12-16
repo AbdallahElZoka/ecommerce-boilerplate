@@ -43,6 +43,7 @@
     "express-rate-limit": "^7.4.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
+    "stripe": "^23.3.0",
     "tsconfig-paths": "^4.2.0",
     "zod": "^4.6.7"
   },

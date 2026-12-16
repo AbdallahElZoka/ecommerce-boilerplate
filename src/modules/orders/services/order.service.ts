@@ -55,6 +55,17 @@ export class OrderService {
     if (!order) throw AppError.notFound('Order not found');
     return order;
   }
+
+  /** Promote a paid order to CONFIRMED. Idempotent when already CONFIRMED. */
+  async markConfirmed(orderId: string) {
+    const order = await orderRepository.findById(orderId);
+    if (!order) throw AppError.notFound('Order not found');
+    if (order.status === 'CONFIRMED') return order;
+    if (order.status !== 'PENDING') {
+      throw AppError.badRequest('Order cannot be confirmed from current status');
+    }
+    return orderRepository.updateStatus(orderId, 'CONFIRMED');
+  }
 }
 
 export const orderService = new OrderService();

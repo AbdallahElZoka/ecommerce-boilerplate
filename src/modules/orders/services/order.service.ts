@@ -1,10 +1,10 @@
 import { orderRepository } from '../repositories/order.repository.js';
 import { productService } from '../../products/index.js';
 import { AppError } from '../../../shared/errors/AppError.js';
-import type { CreateOrderInput } from '../models/schemas.js';
+import type { CreateOrderRequest } from '../models/schemas.js';
 
 export class OrderService {
-  async create(userId: string, input: CreateOrderInput) {
+  async create(userId: string, input: CreateOrderRequest) {
     // Cross-module communication via public service interface only
     const reservedItems: {
       productId: string;
@@ -54,6 +54,17 @@ export class OrderService {
     const order = await orderRepository.findByIdForUser(orderId, userId);
     if (!order) throw AppError.notFound('Order not found');
     return order;
+  }
+
+  /** Promote a paid order to CONFIRMED. Idempotent when already CONFIRMED. */
+  async markConfirmed(orderId: string) {
+    const order = await orderRepository.findById(orderId);
+    if (!order) throw AppError.notFound('Order not found');
+    if (order.status === 'CONFIRMED') return order;
+    if (order.status !== 'PENDING') {
+      throw AppError.badRequest('Order cannot be confirmed from current status');
+    }
+    return orderRepository.updateStatus(orderId, 'CONFIRMED');
   }
 }
 

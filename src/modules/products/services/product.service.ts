@@ -2,6 +2,19 @@ import { productRepository } from '../repositories/product.repository.js';
 import { AppError } from '../../../shared/errors/AppError.js';
 import type { CreateProductInput, ListProductsInput } from '../models/schemas.js';
 
+export interface ProductSnapshot {
+  id: string;
+  name: string;
+  slug: string;
+  unitPrice: number;
+  stock: number;
+  isActive: boolean;
+}
+
+function toMoney(value: { toString(): string } | number): number {
+  return Math.round(Number(value) * 100) / 100;
+}
+
 export class ProductService {
   async list(params: ListProductsInput) {
     const { items, total } = await productRepository.list(params);
@@ -34,6 +47,19 @@ export class ProductService {
     return productRepository.create(input);
   }
 
+  /** Read-only catalog lookup for Cart. Does not reserve or decrement stock. */
+  async getSnapshotsByIds(ids: string[]): Promise<ProductSnapshot[]> {
+    const products = await productRepository.findByIds(ids);
+    return products.map((product) => ({
+      id: product.id,
+      name: product.name,
+      slug: product.slug,
+      unitPrice: toMoney(product.price),
+      stock: product.stock,
+      isActive: product.isActive,
+    }));
+  }
+
   /** Called by Orders module via public interface – never direct DB */
   async checkAndReserveStock(productId: string, quantity: number): Promise<{
     productId: string;
@@ -53,7 +79,7 @@ export class ProductService {
     }
     return {
       productId: product.id,
-      unitPrice: Number(product.price),
+      unitPrice: toMoney(product.price),
       name: product.name,
     };
   }

@@ -11,3 +11,5 @@ prisma/*.db-journal
 .idea/
 .env.example
 .env
+postman/*
+.cursor/*

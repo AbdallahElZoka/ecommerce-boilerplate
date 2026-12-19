@@ -10,9 +10,9 @@ const envSchema = z.object({
   API_PREFIX: z.string().default('/api/v1'),
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
-
-  //JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
-  //JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
+  DATABASE_PORT_NUMBER: z.coerce.number().default(5432),
+  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+  JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
 
@@ -32,6 +32,15 @@ const envSchema = z.object({
     .transform((v) => v === 'true')
     .default(false),
   COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
+
+  STRIPE_SECRET_KEY: z.string().min(1, 'STRIPE_SECRET_KEY is required'),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1, 'STRIPE_WEBHOOK_SECRET is required'),
+  STRIPE_CURRENCY: z.string().min(3).max(3).default('usd'),
+  STRIPE_SUCCESS_URL: z
+    .string()
+    .url()
+    .default('http://localhost:3000/payment/success?session_id={CHECKOUT_SESSION_ID}'),
+  STRIPE_CANCEL_URL: z.string().url().default('http://localhost:3000/payment/cancel'),
 });
 
 export type Env = z.infer<typeof envSchema>;

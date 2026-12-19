@@ -10,6 +10,11 @@ export class ProductRepository {
     return prisma.product.findUnique({ where: { slug } });
   }
 
+  async findByIds(ids: string[]): Promise<Product[]> {
+    if (ids.length === 0) return [];
+    return prisma.product.findMany({ where: { id: { in: ids } } });
+  }
+
   async list(params: {
     page: number;
     limit: number;
